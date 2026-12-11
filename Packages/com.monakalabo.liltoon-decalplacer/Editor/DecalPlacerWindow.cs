@@ -29,6 +29,7 @@ namespace MonakaLabo.DecalPlacer
         private Vector2Int plannedSize;
         private float plannedDetail = 1f;
         private float plannedAngle;
+        private int plannedDropped;
 
         [MenuItem("Tools/MonakaLabo/lilToonDecalPlacer")]
         public static DecalPlacerWindow Open()
@@ -256,10 +257,13 @@ namespace MonakaLabo.DecalPlacer
             EditorGUILayout.Space();
             var uvLabels = Enumerable.Range(0, 4).Select(i => "UV" + i + (target.HasUV(i) ? "" : " (なし)")).ToArray();
             int uvc = EditorGUILayout.Popup("UV", work.uvChannel, uvLabels);
+            bool skipStacked = EditorGUILayout.Toggle(new GUIContent("重なったUVの島を除外", "同じ場所に重なった別のUVの島(頬染めや影のレイヤーなど)には焼きません。シェイプキーでそのレイヤーが表に出る場合は、オフにしてください(解像度は下がります)"), work.skipStackedIslands);
             int resIdx = Mathf.Max(0, System.Array.IndexOf(Resolutions, work.resolution));
             resIdx = EditorGUILayout.Popup(new GUIContent("解像度", "自動：どこも縮めない大きさを求め、元画像の大きさを超える場合は縦横同じ比率で縮めて収めます"), resIdx, Resolutions.Select(x => x == 0 ? "自動(元画像の大きさに収める)" : "長辺 " + x + " px").ToArray());
             if(editing && plannedSize.x > 0)
                 EditorGUILayout.LabelField(" ", "出力：" + plannedSize.x + " × " + plannedSize.y + " px / 角度 " + (plannedAngle * Mathf.Rad2Deg).ToString("0") + "° / 細かさ " + (plannedDetail * 100f).ToString("0") + "%", EditorStyles.miniLabel);
+            if(editing && plannedSize.x > 0 && plannedDropped > 0)
+                EditorGUILayout.HelpBox("同じ場所に重なった別のUVの島を" + plannedDropped + "個除外しました(頬染めや影のレイヤーなど)。そのレイヤーが表に出る場合は、「重なったUVの島を除外」をオフにしてください。", MessageType.None);
             if(editing && plannedSize.x > 0 && plannedDetail < 0.995f)
                 EditorGUILayout.HelpBox("UVの潰れのため、いちばん潰れたところは元画像の約" + (plannedDetail * 100f).ToString("0") + "%の細かさになります(出力を元画像の大きさに収めるため)。", MessageType.None);
 
@@ -280,6 +284,7 @@ namespace MonakaLabo.DecalPlacer
                 work.angleLimit = angle;
                 work.uvChannel = uvc;
                 work.resolution = Resolutions[resIdx];
+                work.skipStackedIslands = skipStacked;
                 UpdatePreview();
                 SceneView.RepaintAll();
             }
@@ -469,6 +474,7 @@ namespace MonakaLabo.DecalPlacer
             plannedSize = new Vector2Int(w, h);
             plannedDetail = plan.detail;
             plannedAngle = plan.angle;
+            plannedDropped = plan.coverage.droppedIslands;
             // The preview only needs to look right, so keep it small
             float k = Mathf.Min(1f, PreviewMaxResolution / (float)Mathf.Max(w, h));
             w = Mathf.Max(8, Mathf.RoundToInt(w * k)); h = Mathf.Max(8, Mathf.RoundToInt(h * k));

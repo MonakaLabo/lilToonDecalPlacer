@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using UnityEditor;
 using UnityEngine;
 
@@ -35,6 +36,7 @@ namespace MonakaLabo.DecalPlacer
         public readonly List<int> triangles = new List<int>();
         public readonly List<Vector2> points = new List<Vector2>(); // UVs of the covered (clipped) polygons
         public readonly List<int> polygonSizes = new List<int>();   // number of points of each triangle's polygon, in order
+        public int droppedIslands;                                  // UV islands left out because they only repeat covered parts
         public readonly List<Sample> samples = new List<Sample>();
         public bool IsEmpty => triangles.Count == 0;
     }
@@ -100,7 +102,7 @@ namespace MonakaLabo.DecalPlacer
         /// to the triangle under the decal center. Other parts that happen to be inside the box (the far side, eyelashes,
         /// the inside of the mouth ...) are left out.
         /// </summary>
-        public static DecalCoverage Analyze(DecalTarget t, DecalFrame f, int uvChannel, int anchorTriangle)
+        public static DecalCoverage Analyze(DecalTarget t, DecalFrame f, int uvChannel, int anchorTriangle, bool skipStackedIslands = true)
         {
             var cov = new DecalCoverage();
             var uv = t.GetUVs(uvChannel);
@@ -113,6 +115,7 @@ namespace MonakaLabo.DecalPlacer
             var polyCount = new int[triCount];
             var polyArea = new float[triCount];
             var allPoints = new List<Vector2>();
+            var allDecal = new List<Vector2>(); // same points in decal space (x, y)
             var poly = new List<(Vector3 d, Vector2 uv)>(9);
             var tmp = new List<(Vector3 d, Vector2 uv)>(9);
             for(int tri = 0; tri < triCount; tri++)
@@ -143,6 +146,7 @@ namespace MonakaLabo.DecalPlacer
                 for(int k = 0; k < poly.Count; k++)
                 {
                     allPoints.Add(poly[k].uv);
+                    allDecal.Add(poly[k].d);
                     Vector3 a = poly[k].d, b = poly[(k + 1) % poly.Count].d;
                     area += a.x * b.y - b.x * a.y;
                 }
@@ -174,6 +178,8 @@ namespace MonakaLabo.DecalPlacer
                 for(int tri = 0; tri < triCount; tri++) selected[tri] = polyCount[tri] > 0;
             }
 
+            if(skipStackedIslands) cov.droppedIslands = RemoveRedundantIslands(t, uv, f, selected, polyStart, polyCount, allPoints, allDecal);
+
             for(int tri = 0; tri < triCount; tri++)
             {
                 if(!selected[tri]) continue;
@@ -195,6 +201,100 @@ namespace MonakaLabo.DecalPlacer
                 });
             }
             return cov;
+        }
+
+        /// <summary>
+        /// Groups the selected triangles into UV islands and drops islands that only cover what other islands already cover
+        /// (e.g. a blush / shadow layer lying on the face with its own UV). Islands that cover a new part of the decal,
+        /// such as the other side of a UV seam, are kept. Returns the number of dropped islands.
+        /// </summary>
+        private static int RemoveRedundantIslands(DecalTarget t, Vector2[] uv, DecalFrame f, bool[] selected, int[] polyStart, int[] polyCount, List<Vector2> uvPts, List<Vector2> decalPts)
+        {
+            const int G = 128;
+            var tris = t.Triangles; var wp = t.WorldVertices;
+            int triCount = tris.Length / 3;
+
+            // Union triangles that share a vertex with the same position AND the same UV
+            var parent = new int[triCount];
+            for(int i = 0; i < triCount; i++) parent[i] = i;
+            int Find(int x) { while(parent[x] != x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; }
+            float pe = Mathf.Max(Mathf.Min(f.size.x, f.size.y) * 1e-4f, 1e-7f);
+            var owner = new Dictionary<(int, int, int, int, int), int>();
+            for(int tri = 0; tri < triCount; tri++)
+            {
+                if(!selected[tri]) continue;
+                for(int k = 0; k < 3; k++)
+                {
+                    int vi = tris[tri * 3 + k];
+                    var key = (Mathf.RoundToInt(wp[vi].x / pe), Mathf.RoundToInt(wp[vi].y / pe), Mathf.RoundToInt(wp[vi].z / pe),
+                               Mathf.RoundToInt(uv[vi].x * 1e5f), Mathf.RoundToInt(uv[vi].y * 1e5f));
+                    if(owner.TryGetValue(key, out int other)) { int a = Find(tri), b = Find(other); if(a != b) parent[a] = b; }
+                    else owner.Add(key, tri);
+                }
+            }
+            var islands = new Dictionary<int, List<int>>();
+            for(int tri = 0; tri < triCount; tri++)
+            {
+                if(!selected[tri]) continue;
+                int r = Find(tri);
+                if(!islands.TryGetValue(r, out var list)) islands.Add(r, list = new List<int>());
+                list.Add(tri);
+            }
+            if(islands.Count <= 1) return 0;
+
+            // What part of the decal each island covers (decal space, G x G cells), and how much UV it gets
+            var info = new List<(List<int> tris, bool[] mask, int cells, float uvArea)>();
+            foreach(var isl in islands.Values)
+            {
+                var mask = new bool[G * G];
+                float uvArea = 0f;
+                foreach(int tri in isl)
+                {
+                    int s0 = polyStart[tri], n = polyCount[tri];
+                    float a = 0f;
+                    float minX = 1, minY = 1, maxX = 0, maxY = 0;
+                    for(int k = 0; k < n; k++)
+                    {
+                        Vector2 p = uvPts[s0 + k], q = uvPts[s0 + (k + 1) % n];
+                        a += p.x * q.y - q.x * p.y;
+                        Vector2 d = decalPts[s0 + k];
+                        minX = Mathf.Min(minX, d.x); maxX = Mathf.Max(maxX, d.x); minY = Mathf.Min(minY, d.y); maxY = Mathf.Max(maxY, d.y);
+                    }
+                    uvArea += Mathf.Abs(a) * 0.5f;
+                    int x0 = Mathf.Clamp(Mathf.FloorToInt(minX * G), 0, G - 1), x1 = Mathf.Clamp(Mathf.FloorToInt(maxX * G), 0, G - 1);
+                    int y0 = Mathf.Clamp(Mathf.FloorToInt(minY * G), 0, G - 1), y1 = Mathf.Clamp(Mathf.FloorToInt(maxY * G), 0, G - 1);
+                    for(int y = y0; y <= y1; y++)
+                    for(int x = x0; x <= x1; x++)
+                    {
+                        if(mask[y * G + x]) continue;
+                        Vector2 c = new Vector2((x + 0.5f) / G, (y + 0.5f) / G);
+                        bool pos = false, neg = false;
+                        for(int k = 0; k < n && !(pos && neg); k++)
+                        {
+                            Vector2 p = decalPts[s0 + k], q = decalPts[s0 + (k + 1) % n];
+                            float cr = (q.x - p.x) * (c.y - p.y) - (q.y - p.y) * (c.x - p.x);
+                            if(cr > 0) pos = true; else if(cr < 0) neg = true;
+                        }
+                        if(!(pos && neg)) mask[y * G + x] = true;
+                    }
+                }
+                info.Add((isl, mask, mask.Count(m => m), uvArea));
+            }
+
+            // Biggest coverage first; among stacked layers, the one with more UV (= finer texels) wins
+            info.Sort((a, b) => a.cells != b.cells ? b.cells.CompareTo(a.cells) : b.uvArea.CompareTo(a.uvArea));
+            var covered = new bool[G * G];
+            int dropped = 0;
+            for(int i = 0; i < info.Count; i++)
+            {
+                var (isl, mask, cells, _) = info[i];
+                int fresh = 0;
+                for(int c = 0; c < mask.Length; c++) if(mask[c] && !covered[c]) fresh++;
+                bool keep = i == 0 || cells == 0 || fresh >= Mathf.Max(3, cells * 0.15f);
+                if(keep) { for(int c = 0; c < mask.Length; c++) covered[c] |= mask[c]; }
+                else { foreach(int tri in isl) selected[tri] = false; dropped++; }
+            }
+            return dropped;
         }
 
         // Sutherland-Hodgman against one axis plane in decal space, interpolating UV
@@ -231,7 +331,7 @@ namespace MonakaLabo.DecalPlacer
         {
             plan = default;
             if(!TryGetFrame(t, p, out var frame)) return false;
-            var cov = Analyze(t, frame, p.uvChannel, p.triangle);
+            var cov = Analyze(t, frame, p.uvChannel, p.triangle, p.skipStackedIslands);
             if(cov.IsEmpty || cov.points.Count == 0) return false;
 
             int sw = p.source != null ? p.source.width : 512, sh = p.source != null ? p.source.height : 512;

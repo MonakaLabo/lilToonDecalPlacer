@@ -44,8 +44,11 @@ namespace MonakaLabo.DecalPlacer
         [Tooltip("UVチャンネル (0-3)")]
         [Range(0, 3)] public int uvChannel;
 
-        [Tooltip("出力テクスチャの長辺(px)。0 = 自動(UVの潰れ具合から、幅と高さを別々に決める)")]
+        [Tooltip("出力テクスチャの長辺(px)。0 = 自動(どこも縮めない大きさを、元画像の大きさに収める)")]
         public int resolution = 0;
+
+        [Tooltip("同じ場所に重なった別のUVの島(頬染めや影のレイヤーなど)には焼かない")]
+        public bool skipStackedIslands = true;
 
         [Tooltip("枠の色(_ColorNth)")]
         public Color color = Color.white;
@@ -60,7 +63,7 @@ namespace MonakaLabo.DecalPlacer
             source = o.source; mesh = o.mesh; materialIndex = o.materialIndex; slot = o.slot;
             triangle = o.triangle; barycentric = o.barycentric; rotation = o.rotation; size = o.size;
             linkScale = o.linkScale; depth = o.depth; angleLimit = o.angleLimit; uvChannel = o.uvChannel;
-            resolution = o.resolution; color = o.color; output = o.output;
+            resolution = o.resolution; skipStackedIslands = o.skipStackedIslands; color = o.color; output = o.output;
         }
     }
 }
