@@ -23,15 +23,18 @@ namespace MonakaLabo.DecalPlacer
             plan = default;
             if(p.source == null || !DecalBaker.Plan(t, p, out plan)) return null;
             var rt = DecalBaker.CreateTarget(plan.width, plan.height);
+            var cov = DecalBaker.CreateCoverageTarget(plan.width, plan.height);
             try
             {
-                DecalBaker.Render(t, plan, p.source, p.uvChannel, rt);
-                return DecalBaker.ReadBack(rt);
+                DecalBaker.Render(t, plan, p.source, p.uvChannel, rt, cov);
+                return DecalBaker.ReadBack(rt, cov);
             }
             finally
             {
                 rt.Release();
                 Object.DestroyImmediate(rt);
+                cov.Release();
+                Object.DestroyImmediate(cov);
             }
         }
 

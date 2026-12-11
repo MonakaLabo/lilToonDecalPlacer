@@ -11,6 +11,7 @@ Shader "Hidden/lilToonDecalPlacer/Bake"
     {
         Cull Off ZWrite Off ZTest Always Blend Off
 
+        // Pass 0: the decal
         Pass
         {
             CGPROGRAM
@@ -77,6 +78,44 @@ Shader "Hidden/lilToonDecalPlacer/Bake"
                 if(any(xy < 0.0) || any(xy > 1.0) || abs(z) > _LdpSizeDepth.z || facing < _LdpSizeDepth.w) discard;
                 return _DecalTex.Sample(trilinear_clamp_sampler, xy);
             }
+            ENDCG
+        }
+
+        // Pass 1: coverage of the UV islands (where the mesh is), used to continue the decal past island edges
+        Pass
+        {
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment fragCoverage
+            #pragma target 4.5
+            #include "UnityCG.cginc"
+            float4x4 _LdpLocalToWorld;
+            float4x4 _LdpNormalToWorld;
+            float4   _LdpUVRect;
+            float    _LdpAngle;
+            float    _LdpUVChannel;
+            float    _LdpFlipY;
+            struct appdata
+            {
+                float4 vertex : POSITION;
+                float3 normal : NORMAL;
+                float2 uv0    : TEXCOORD0;
+                float2 uv1    : TEXCOORD1;
+                float2 uv2    : TEXCOORD2;
+                float2 uv3    : TEXCOORD3;
+            };
+            float4 vert(appdata v) : SV_POSITION
+            {
+                float2 uv = _LdpUVChannel < 0.5 ? v.uv0 : _LdpUVChannel < 1.5 ? v.uv1 : _LdpUVChannel < 2.5 ? v.uv2 : v.uv3;
+                float si, co;
+                sincos(_LdpAngle, si, co);
+                float2 c = uv - 0.5;
+                float2 q = float2(c.x * co - c.y * si, c.x * si + c.y * co) + 0.5;
+                float2 p = (q - _LdpUVRect.xy) / _LdpUVRect.zw * 2.0 - 1.0;
+                if(_LdpFlipY > 0.5) p.y = -p.y;
+                return float4(p, 0.5, 1.0);
+            }
+            float4 fragCoverage() : SV_Target { return 1.0; }
             ENDCG
         }
     }

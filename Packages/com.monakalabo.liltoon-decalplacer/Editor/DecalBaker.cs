@@ -441,8 +441,9 @@ namespace MonakaLabo.DecalPlacer
             return rt;
         }
 
-        /// <summary>Bakes the decal into rt. Only the covered triangles are drawn.</summary>
-        public static void Render(DecalTarget t, BakePlan plan, Texture source, int uvChannel, RenderTexture rt)
+        /// <summary>Bakes the decal into rt. Only the covered triangles are drawn.
+        /// If coverage is given, the UV islands themselves are drawn into it (white = mesh) for ReadBack.</summary>
+        public static void Render(DecalTarget t, BakePlan plan, Texture source, int uvChannel, RenderTexture rt, RenderTexture coverage = null)
         {
             var f = plan.frame;
             var m = BakeMaterial;
@@ -464,20 +465,75 @@ namespace MonakaLabo.DecalPlacer
             RenderTexture.active = rt;
             GL.Clear(true, true, new Color(0, 0, 0, 0));
             if(m.SetPass(0)) Graphics.DrawMeshNow(mesh, Matrix4x4.identity, 0);
+            if(coverage != null)
+            {
+                RenderTexture.active = coverage;
+                GL.Clear(true, true, new Color(0, 0, 0, 0));
+                if(m.SetPass(1)) Graphics.DrawMeshNow(mesh, Matrix4x4.identity, 0);
+            }
             RenderTexture.active = prev;
         }
 
-        /// <summary>Reads the bake back and spreads edge colors into empty texels (keeps alpha 0) so mipmaps do not darken the edges.</summary>
-        public static Texture2D ReadBack(RenderTexture rt, int dilate = 8)
+        public static RenderTexture CreateCoverageTarget(int width, int height)
         {
-            var tex = new Texture2D(rt.width, rt.height, TextureFormat.RGBA32, false, false);
+            var rt = new RenderTexture(width, height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear) { hideFlags = HideFlags.HideAndDontSave };
+            rt.Create();
+            return rt;
+        }
+
+        private static Color32[] Read(RenderTexture rt, Texture2D tex)
+        {
             var prev = RenderTexture.active;
             RenderTexture.active = rt;
             tex.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0);
             RenderTexture.active = prev;
+            return tex.GetPixels32();
+        }
 
-            var px = tex.GetPixels32();
+        /// <summary>Reads the bake back and fills the texels around it so filtering and mipmaps do not show edges:
+        /// 1) past the edges of the UV islands (seams), the decal continues, alpha included, so no line appears on seams;
+        /// 2) then every empty texel gets the nearby color with alpha 0, so the real edge of the decal does not darken.</summary>
+        public static Texture2D ReadBack(RenderTexture rt, RenderTexture coverage = null, int dilate = 8)
+        {
+            var tex = new Texture2D(rt.width, rt.height, TextureFormat.RGBA32, false, false);
+            var px = Read(rt, tex);
             int w = rt.width, h = rt.height;
+
+            if(coverage != null)
+            {
+                var cov = Read(coverage, tex);
+                var inside = new bool[px.Length];
+                for(int i = 0; i < px.Length; i++) inside[i] = cov[i].r > 127;
+                var nextInside = new bool[px.Length];
+                for(int it = 0; it < dilate; it++)
+                {
+                    bool changed = false;
+                    System.Array.Copy(inside, nextInside, inside.Length);
+                    for(int y = 0; y < h; y++)
+                    for(int x = 0; x < w; x++)
+                    {
+                        int i = y * w + x;
+                        if(inside[i]) continue;
+                        int r = 0, g = 0, b = 0, a = 0, c = 0;
+                        for(int oy = -1; oy <= 1; oy++)
+                        for(int ox = -1; ox <= 1; ox++)
+                        {
+                            int nx = x + ox, ny = y + oy;
+                            if(nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+                            int j = ny * w + nx;
+                            if(!inside[j]) continue;
+                            var q = px[j];
+                            r += q.r * q.a; g += q.g * q.a; b += q.b * q.a; a += q.a; c++;
+                        }
+                        if(c == 0) continue;
+                        px[i] = a > 0 ? new Color32((byte)(r / a), (byte)(g / a), (byte)(b / a), (byte)(a / c)) : new Color32(0, 0, 0, 0);
+                        nextInside[i] = true; changed = true;
+                    }
+                    System.Array.Copy(nextInside, inside, inside.Length);
+                    if(!changed) break;
+                }
+            }
+
             var valid = new bool[px.Length];
             for(int i = 0; i < px.Length; i++) valid[i] = px[i].a > 0;
             var next = new bool[px.Length];
