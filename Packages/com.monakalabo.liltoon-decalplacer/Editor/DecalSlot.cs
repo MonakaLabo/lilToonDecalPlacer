@@ -78,31 +78,31 @@ namespace MonakaLabo.DecalPlacer
         public bool InUse(Material m) { return m.HasProperty(UseTex) && m.GetFloat(UseTex) > 0.5f; }
 
         /// <summary>Writes the decal settings into the material (record Undo before calling).</summary>
-        public void Apply(Material m, Texture tex, Vector4 st, Color color, int uvMode)
+        public void Apply(Material m, Texture tex, Vector4 st, float angle, Color color, int uvMode)
         {
             m.SetFloat(UseTex, 1f);
             m.SetColor(Color, color);
             m.SetTexture(Tex, tex);
             m.SetTextureScale(Tex, new Vector2(st.x, st.y));
             m.SetTextureOffset(Tex, new Vector2(st.z, st.w));
-            SetDecalParams((n, v) => { if(m.HasProperty(n)) m.SetFloat(n, v); }, (n, v) => { if(m.HasProperty(n)) m.SetVector(n, v); }, uvMode);
+            SetDecalParams((n, v) => { if(m.HasProperty(n)) m.SetFloat(n, v); }, (n, v) => { if(m.HasProperty(n)) m.SetVector(n, v); }, angle, uvMode);
             SetKeyword(m, true);
             SetupMulti(m);
         }
 
         /// <summary>Same settings for a temporary preview on one renderer.</summary>
-        public void ApplyPreview(MaterialPropertyBlock mpb, Texture tex, Vector4 st, Color color, int uvMode)
+        public void ApplyPreview(MaterialPropertyBlock mpb, Texture tex, Vector4 st, float angle, Color color, int uvMode)
         {
             mpb.SetFloat(UseTex, 1f);
             mpb.SetColor(Color, color);
             mpb.SetTexture(Tex, tex);
             mpb.SetVector(TexST, st);
-            SetDecalParams((n, v) => mpb.SetFloat(n, v), (n, v) => mpb.SetVector(n, v), uvMode);
+            SetDecalParams((n, v) => mpb.SetFloat(n, v), (n, v) => mpb.SetVector(n, v), angle, uvMode);
         }
 
-        private void SetDecalParams(Action<string, float> f, Action<string, Vector4> v, int uvMode)
+        private void SetDecalParams(Action<string, float> f, Action<string, Vector4> v, float angle, int uvMode)
         {
-            f(Angle, 0f);
+            f(Angle, angle);
             f(UVMode, uvMode);
             f(IsDecal, 1f);
             f(IsLeftOnly, 0f);

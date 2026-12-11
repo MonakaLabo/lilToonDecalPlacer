@@ -24,7 +24,8 @@ Shader "Hidden/lilToonDecalPlacer/Bake"
 
             float4x4 _LdpLocalToWorld;
             float4x4 _LdpNormalToWorld;
-            float4   _LdpUVRect;     // xy: min, zw: size
+            float4   _LdpUVRect;     // xy: min, zw: size (in rotated UV space)
+            float    _LdpAngle;      // lilToon decal angle (radians)
             float    _LdpUVChannel;
             float    _LdpFlipY;
             float4   _LdpCenter;
@@ -54,7 +55,12 @@ Shader "Hidden/lilToonDecalPlacer/Bake"
             {
                 v2f o;
                 float2 uv = _LdpUVChannel < 0.5 ? v.uv0 : _LdpUVChannel < 1.5 ? v.uv1 : _LdpUVChannel < 2.5 ? v.uv2 : v.uv3;
-                float2 p = (uv - _LdpUVRect.xy) / _LdpUVRect.zw * 2.0 - 1.0;
+                // Same rotation as lilToon's lilCalcDecalUV / lilRotateUV
+                float si, co;
+                sincos(_LdpAngle, si, co);
+                float2 c = uv - 0.5;
+                float2 q = float2(c.x * co - c.y * si, c.x * si + c.y * co) + 0.5;
+                float2 p = (q - _LdpUVRect.xy) / _LdpUVRect.zw * 2.0 - 1.0;
                 if(_LdpFlipY > 0.5) p.y = -p.y;
                 o.pos  = float4(p, 0.5, 1.0);
                 o.wpos = mul(_LdpLocalToWorld, float4(v.vertex.xyz, 1.0)).xyz;

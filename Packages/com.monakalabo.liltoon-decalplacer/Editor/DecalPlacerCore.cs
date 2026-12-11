@@ -18,15 +18,14 @@ namespace MonakaLabo.DecalPlacer
         }
 
         /// <summary>Bakes the decal at full resolution. Returns null if the decal does not touch the mesh.</summary>
-        public static Texture2D BakeTexture(DecalTarget t, DecalPlacement p, out Vector4 st)
+        public static Texture2D BakeTexture(DecalTarget t, DecalPlacement p, out BakePlan plan)
         {
-            st = default;
-            if(p.source == null || !DecalBaker.Plan(t, p, out var frame, out var padded, out int w, out int h)) return null;
-            var rt = DecalBaker.CreateTarget(w, h);
+            plan = default;
+            if(p.source == null || !DecalBaker.Plan(t, p, out plan)) return null;
+            var rt = DecalBaker.CreateTarget(plan.width, plan.height);
             try
             {
-                DecalBaker.Render(t, frame, p.source, p.uvChannel, padded, rt);
-                st = DecalBaker.RectToST(padded);
+                DecalBaker.Render(t, plan, p.source, p.uvChannel, rt);
                 return DecalBaker.ReadBack(rt);
             }
             finally
@@ -46,7 +45,7 @@ namespace MonakaLabo.DecalPlacer
             var slot = DecalSlot.Get(mat, p.slot);
             if(mat == null || slot == null) { Debug.LogError("[lilToonDecalPlacer] Main Color " + p.slot + " がマテリアルにありません"); return null; }
 
-            var baked = BakeTexture(t, p, out var st);
+            var baked = BakeTexture(t, p, out var plan);
             if(baked == null) { Debug.LogWarning("[lilToonDecalPlacer] デカールがメッシュに重なっていません"); return null; }
 
             if(string.IsNullOrEmpty(basePath))
@@ -58,7 +57,7 @@ namespace MonakaLabo.DecalPlacer
             Object.DestroyImmediate(baked);
 
             Undo.RecordObject(mat, "Apply Decal");
-            slot.Apply(mat, tex, st, p.color, p.uvChannel);
+            slot.Apply(mat, tex, plan.ST, plan.angle, p.color, p.uvChannel);
             EditorUtility.SetDirty(mat);
 
             p.mesh = t.SharedMesh;

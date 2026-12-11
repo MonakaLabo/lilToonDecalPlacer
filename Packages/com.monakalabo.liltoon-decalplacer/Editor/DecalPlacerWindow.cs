@@ -27,6 +27,8 @@ namespace MonakaLabo.DecalPlacer
         private bool keywordOriginal;
         private int dragControl = -1;
         private Vector2Int plannedSize;
+        private float plannedDetail = 1f;
+        private float plannedAngle;
 
         [MenuItem("Tools/MonakaLabo/lilToonDecalPlacer")]
         public static DecalPlacerWindow Open()
@@ -255,11 +257,11 @@ namespace MonakaLabo.DecalPlacer
             var uvLabels = Enumerable.Range(0, 4).Select(i => "UV" + i + (target.HasUV(i) ? "" : " (なし)")).ToArray();
             int uvc = EditorGUILayout.Popup("UV", work.uvChannel, uvLabels);
             int resIdx = Mathf.Max(0, System.Array.IndexOf(Resolutions, work.resolution));
-            resIdx = EditorGUILayout.Popup(new GUIContent("解像度", "自動：UVが潰れているところでも元画像の細かさが残るように、幅と高さを別々に決めます"), resIdx, Resolutions.Select(x => x == 0 ? "自動" : "長辺 " + x + " px").ToArray());
+            resIdx = EditorGUILayout.Popup(new GUIContent("解像度", "自動：どこも縮めない大きさを求め、元画像の大きさを超える場合は縦横同じ比率で縮めて収めます"), resIdx, Resolutions.Select(x => x == 0 ? "自動(元画像の大きさに収める)" : "長辺 " + x + " px").ToArray());
             if(editing && plannedSize.x > 0)
-                EditorGUILayout.LabelField(" ", "出力：" + plannedSize.x + " × " + plannedSize.y + " px", EditorStyles.miniLabel);
-            if(editing && work.resolution <= 0 && Mathf.Max(plannedSize.x, plannedSize.y) >= DecalBaker.AutoMaxSize)
-                EditorGUILayout.HelpBox("UVの潰れが強いため、上限の" + DecalBaker.AutoMaxSize + "pxで打ち切りました。いちばん潰れているあたりは少し粗くなります。デカールを小さくするか、UVの潰れが少ない場所に貼ると改善します。", MessageType.Info);
+                EditorGUILayout.LabelField(" ", "出力：" + plannedSize.x + " × " + plannedSize.y + " px / 角度 " + (plannedAngle * Mathf.Rad2Deg).ToString("0") + "° / 細かさ " + (plannedDetail * 100f).ToString("0") + "%", EditorStyles.miniLabel);
+            if(editing && plannedSize.x > 0 && plannedDetail < 0.995f)
+                EditorGUILayout.HelpBox("UVの潰れのため、いちばん潰れたところは元画像の約" + (plannedDetail * 100f).ToString("0") + "%の細かさになります(出力を元画像の大きさに収めるため)。", MessageType.None);
 
             if(EditorGUI.EndChangeCheck())
             {
@@ -268,6 +270,9 @@ namespace MonakaLabo.DecalPlacer
                 work.slot = slots[newSi].Ordinal;
                 work.source = src;
                 work.color = col;
+                // Keep the depth in proportion when only the size was changed
+                if(size != work.size && Mathf.Approximately(depth, work.depth))
+                    depth *= Mathf.Max(size.x, size.y) / Mathf.Max(work.size.x, work.size.y, 1e-6f);
                 work.size = size;
                 work.linkScale = link;
                 work.rotation = rot;
@@ -401,7 +406,9 @@ namespace MonakaLabo.DecalPlacer
                             if(!work.linkScale && (e.control || e.command)) s.x *= k;
                             else if(!work.linkScale && e.alt) s.y *= k;
                             else s *= k;
-                            work.size = new Vector2(Mathf.Max(1e-4f, s.x), Mathf.Max(1e-4f, s.y));
+                            var ns = new Vector2(Mathf.Max(1e-4f, s.x), Mathf.Max(1e-4f, s.y));
+                            work.depth *= Mathf.Max(ns.x, ns.y) / Mathf.Max(work.size.x, work.size.y, 1e-6f); // depth follows the size
+                            work.size = ns;
                         }
                         UpdatePreview();
                         Repaint();
@@ -452,13 +459,16 @@ namespace MonakaLabo.DecalPlacer
             if(!editing || target == null || targetRenderer == null) return;
             var mat = CurrentMaterial;
             var slot = DecalSlot.Get(mat, work.slot);
-            if(slot == null || work.source == null || !DecalBaker.Plan(target, work, out var frame, out var padded, out int w, out int h))
+            if(slot == null || work.source == null || !DecalBaker.Plan(target, work, out var plan))
             {
                 plannedSize = Vector2Int.zero;
                 ClearPreview();
                 return;
             }
+            int w = plan.width, h = plan.height;
             plannedSize = new Vector2Int(w, h);
+            plannedDetail = plan.detail;
+            plannedAngle = plan.angle;
             // The preview only needs to look right, so keep it small
             float k = Mathf.Min(1f, PreviewMaxResolution / (float)Mathf.Max(w, h));
             w = Mathf.Max(8, Mathf.RoundToInt(w * k)); h = Mathf.Max(8, Mathf.RoundToInt(h * k));
@@ -467,7 +477,7 @@ namespace MonakaLabo.DecalPlacer
                 if(previewRT != null) { previewRT.Release(); DestroyImmediate(previewRT); }
                 previewRT = DecalBaker.CreateTarget(w, h);
             }
-            DecalBaker.Render(target, frame, work.source, work.uvChannel, padded, previewRT);
+            DecalBaker.Render(target, plan, work.source, work.uvChannel, previewRT);
 
             if(!previewApplied)
             {
@@ -484,7 +494,7 @@ namespace MonakaLabo.DecalPlacer
             }
             var block = new MaterialPropertyBlock();
             targetRenderer.GetPropertyBlock(block, materialIndex);
-            slot.ApplyPreview(block, previewRT, DecalBaker.RectToST(padded), work.color, work.uvChannel);
+            slot.ApplyPreview(block, previewRT, plan.ST, plan.angle, work.color, work.uvChannel);
             targetRenderer.SetPropertyBlock(block, materialIndex);
             SceneView.RepaintAll();
         }

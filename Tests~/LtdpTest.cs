@@ -73,13 +73,11 @@ public static class LtdpTest
         amat.SetFloat("_UseMain2ndTex", 0);
         var t = DecalTarget.Create(a.GetComponent<Renderer>(), 0);
         var p = AssetDatabase.LoadAssetAtPath<DecalPlacement>(OutAssets + "/A_lilToon2nd.asset");
-        DecalBaker.TryGetFrame(t, p, out var f);
-        DecalBaker.ComputeUVRect(t, f, 0, out var rect);
-        DecalBaker.Layout(rect, 1024, out var padded, out int w, out int h);
-        var rt = DecalBaker.CreateTarget(w, h);
-        DecalBaker.Render(t, f, p.source, 0, padded, rt);
+        DecalBaker.Plan(t, p, out var plan);
+        var rt = DecalBaker.CreateTarget(plan.width, plan.height);
+        DecalBaker.Render(t, plan, p.source, 0, rt);
         var mpb = new MaterialPropertyBlock();
-        DecalSlot.Get(amat, "2nd").ApplyPreview(mpb, rt, DecalBaker.RectToST(padded), Color.white, 0);
+        DecalSlot.Get(amat, "2nd").ApplyPreview(mpb, rt, plan.ST, plan.angle, Color.white, 0);
         a.GetComponent<Renderer>().SetPropertyBlock(mpb, 0);
         Render(cam, Path.Combine(outDir, "preview_mpb.png"));
 
@@ -105,7 +103,7 @@ public static class LtdpTest
         var saved = DecalPlacerCore.Apply(t, p, OutAssets + "/" + go.name);
         var mat = r.sharedMaterial;
         var s = DecalSlot.Get(mat, slot);
-        log.AppendLine($"{go.name}: shader={mat.shader.name} slot={slot} saved={(saved != null)} tex={(saved ? saved.output.width + "x" + saved.output.height : "-")} " +
+        log.AppendLine($"{go.name}: angle={mat.GetFloat(s.Angle) * Mathf.Rad2Deg:F0} shader={mat.shader.name} slot={slot} saved={(saved != null)} tex={(saved ? saved.output.width + "x" + saved.output.height : "-")} " +
                        $"ST={mat.GetTextureScale(s.Tex)}/{mat.GetTextureOffset(s.Tex)} use={mat.GetFloat(s.UseTex)} kw={s.GetKeyword(mat)}");
         t.Dispose();
     }

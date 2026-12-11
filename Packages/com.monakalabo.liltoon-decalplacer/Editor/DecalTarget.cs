@@ -23,6 +23,11 @@ namespace MonakaLabo.DecalPlacer
         public bool HasNormals { get; private set; }
 
         private bool ownsMesh;
+        private int[] weldId;          // vertices at the same position share an id (connects across UV seams)
+        private int[] weldTriStart;    // CSR: triangles around each weld id
+        private int[] weldTriList;
+        private Mesh drawMesh;         // vertex data + only the covered triangles, for the bake
+        private int[] drawIndices = new int[0];
         private readonly Vector2[][] uvs = new Vector2[4][];
 
         public int TriangleCount => Triangles.Length / 3;
@@ -80,6 +85,74 @@ namespace MonakaLabo.DecalPlacer
                 if(HasNormals) WorldNormals[i] = NormalToWorld.MultiplyVector(n[i]).normalized;
             }
             for(int i = 0; i < 4; i++) uvs[i] = null;
+            weldId = null;
+            if(drawMesh != null) { UnityEngine.Object.DestroyImmediate(drawMesh); drawMesh = null; }
+        }
+
+        /// <summary>Triangles sharing a vertex position with this one (adjacency in 3D, ignoring UV seams).</summary>
+        public IEnumerable<int> Neighbors(int triangle)
+        {
+            if(weldId == null) BuildWeld();
+            for(int k = 0; k < 3; k++)
+            {
+                int w = weldId[Triangles[triangle * 3 + k]];
+                for(int j = weldTriStart[w]; j < weldTriStart[w + 1]; j++)
+                    if(weldTriList[j] != triangle) yield return weldTriList[j];
+            }
+        }
+
+        private void BuildWeld()
+        {
+            var v = Mesh.vertices;
+            var b = Mesh.bounds;
+            float eps = Mathf.Max(b.size.magnitude * 1e-6f, 1e-7f);
+            var map = new Dictionary<Vector3Int, int>(v.Length);
+            weldId = new int[v.Length];
+            for(int i = 0; i < v.Length; i++)
+            {
+                var key = new Vector3Int(Mathf.RoundToInt(v[i].x / eps), Mathf.RoundToInt(v[i].y / eps), Mathf.RoundToInt(v[i].z / eps));
+                if(!map.TryGetValue(key, out int id)) { id = map.Count; map.Add(key, id); }
+                weldId[i] = id;
+            }
+            int n = map.Count;
+            weldTriStart = new int[n + 1];
+            foreach(int idx in Triangles) weldTriStart[weldId[idx] + 1]++;
+            for(int i = 0; i < n; i++) weldTriStart[i + 1] += weldTriStart[i];
+            weldTriList = new int[Triangles.Length];
+            var fill = new int[n];
+            for(int i = 0; i < Triangles.Length; i++)
+            {
+                int w = weldId[Triangles[i]];
+                weldTriList[weldTriStart[w] + fill[w]++] = i / 3;
+            }
+        }
+
+        /// <summary>A mesh with this target's vertex data and only the given triangles (submesh 0).</summary>
+        public Mesh GetDrawMesh(List<int> triangles)
+        {
+            if(drawMesh == null)
+            {
+                drawMesh = new Mesh { hideFlags = HideFlags.HideAndDontSave, name = SharedMesh.name + " (decal bake)" };
+                drawMesh.indexFormat = Mesh.vertexCount > 65535 ? UnityEngine.Rendering.IndexFormat.UInt32 : UnityEngine.Rendering.IndexFormat.UInt16;
+                drawMesh.vertices = Mesh.vertices;
+                if(HasNormals) drawMesh.normals = Mesh.normals;
+                var tmp = new List<Vector2>();
+                for(int ch = 0; ch < 4; ch++)
+                {
+                    tmp.Clear();
+                    SharedMesh.GetUVs(ch, tmp);
+                    if(tmp.Count == Mesh.vertexCount) drawMesh.SetUVs(ch, tmp);
+                }
+            }
+            if(drawIndices.Length != triangles.Count * 3) drawIndices = new int[triangles.Count * 3];
+            for(int i = 0; i < triangles.Count; i++)
+            {
+                int t = triangles[i] * 3;
+                drawIndices[i * 3] = Triangles[t]; drawIndices[i * 3 + 1] = Triangles[t + 1]; drawIndices[i * 3 + 2] = Triangles[t + 2];
+            }
+            drawMesh.SetIndices(drawIndices, MeshTopology.Triangles, 0, false);
+            drawMesh.bounds = new Bounds(Vector3.zero, Vector3.one * 1e6f);
+            return drawMesh;
         }
 
         public Vector2[] GetUVs(int channel)
@@ -165,6 +238,8 @@ namespace MonakaLabo.DecalPlacer
         public void Dispose()
         {
             if(ownsMesh && Mesh != null) UnityEngine.Object.DestroyImmediate(Mesh);
+            if(drawMesh != null) UnityEngine.Object.DestroyImmediate(drawMesh);
+            drawMesh = null;
             Mesh = null; ownsMesh = false;
         }
     }
