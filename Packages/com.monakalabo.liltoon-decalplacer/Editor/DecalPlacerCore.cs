@@ -21,9 +21,7 @@ namespace MonakaLabo.DecalPlacer
         public static Texture2D BakeTexture(DecalTarget t, DecalPlacement p, out Vector4 st)
         {
             st = default;
-            if(p.source == null || !DecalBaker.TryGetFrame(t, p, out var frame)) return null;
-            if(!DecalBaker.ComputeUVRect(t, frame, p.uvChannel, out var rect)) return null;
-            DecalBaker.Layout(rect, p.resolution, out var padded, out int w, out int h);
+            if(p.source == null || !DecalBaker.Plan(t, p, out var frame, out var padded, out int w, out int h)) return null;
             var rt = DecalBaker.CreateTarget(w, h);
             try
             {

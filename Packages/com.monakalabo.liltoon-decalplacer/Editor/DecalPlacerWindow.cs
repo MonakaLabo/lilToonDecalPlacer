@@ -7,7 +7,7 @@ namespace MonakaLabo.DecalPlacer
 {
     public class DecalPlacerWindow : EditorWindow
     {
-        private static readonly int[] Resolutions = { 256, 512, 1024, 2048, 4096 };
+        private static readonly int[] Resolutions = { 0, 256, 512, 1024, 2048, 4096 };
         private const int PreviewMaxResolution = 1024;
 
         [SerializeField] private Renderer targetRenderer;
@@ -26,6 +26,7 @@ namespace MonakaLabo.DecalPlacer
         private DecalSlot keywordSlot;
         private bool keywordOriginal;
         private int dragControl = -1;
+        private Vector2Int plannedSize;
 
         [MenuItem("Tools/MonakaLabo/lilToonDecalPlacer")]
         public static DecalPlacerWindow Open()
@@ -254,7 +255,11 @@ namespace MonakaLabo.DecalPlacer
             var uvLabels = Enumerable.Range(0, 4).Select(i => "UV" + i + (target.HasUV(i) ? "" : " (なし)")).ToArray();
             int uvc = EditorGUILayout.Popup("UV", work.uvChannel, uvLabels);
             int resIdx = Mathf.Max(0, System.Array.IndexOf(Resolutions, work.resolution));
-            resIdx = EditorGUILayout.Popup("解像度(長辺)", resIdx, Resolutions.Select(x => x + " px").ToArray());
+            resIdx = EditorGUILayout.Popup(new GUIContent("解像度", "自動：UVが潰れているところでも元画像の細かさが残るように、幅と高さを別々に決めます"), resIdx, Resolutions.Select(x => x == 0 ? "自動" : "長辺 " + x + " px").ToArray());
+            if(editing && plannedSize.x > 0)
+                EditorGUILayout.LabelField(" ", "出力：" + plannedSize.x + " × " + plannedSize.y + " px", EditorStyles.miniLabel);
+            if(editing && work.resolution <= 0 && Mathf.Max(plannedSize.x, plannedSize.y) >= DecalBaker.AutoMaxSize)
+                EditorGUILayout.HelpBox("UVの潰れが強いため、上限の" + DecalBaker.AutoMaxSize + "pxで打ち切りました。いちばん潰れているあたりは少し粗くなります。デカールを小さくするか、UVの潰れが少ない場所に貼ると改善します。", MessageType.Info);
 
             if(EditorGUI.EndChangeCheck())
             {
@@ -447,13 +452,16 @@ namespace MonakaLabo.DecalPlacer
             if(!editing || target == null || targetRenderer == null) return;
             var mat = CurrentMaterial;
             var slot = DecalSlot.Get(mat, work.slot);
-            if(slot == null || work.source == null || !DecalBaker.TryGetFrame(target, work, out var frame) || !DecalBaker.ComputeUVRect(target, frame, work.uvChannel, out var rect))
+            if(slot == null || work.source == null || !DecalBaker.Plan(target, work, out var frame, out var padded, out int w, out int h))
             {
+                plannedSize = Vector2Int.zero;
                 ClearPreview();
                 return;
             }
-
-            DecalBaker.Layout(rect, Mathf.Min(work.resolution, PreviewMaxResolution), out var padded, out int w, out int h);
+            plannedSize = new Vector2Int(w, h);
+            // The preview only needs to look right, so keep it small
+            float k = Mathf.Min(1f, PreviewMaxResolution / (float)Mathf.Max(w, h));
+            w = Mathf.Max(8, Mathf.RoundToInt(w * k)); h = Mathf.Max(8, Mathf.RoundToInt(h * k));
             if(previewRT == null || previewRT.width != w || previewRT.height != h)
             {
                 if(previewRT != null) { previewRT.Release(); DestroyImmediate(previewRT); }

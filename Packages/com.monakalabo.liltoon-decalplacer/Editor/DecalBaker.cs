@@ -23,6 +23,12 @@ namespace MonakaLabo.DecalPlacer
         public Vector3 Corner(float x, float y) { return center + right * ((x - 0.5f) * size.x) + up * ((y - 0.5f) * size.y); }
     }
 
+    /// <summary>Surface length of one UV unit on one triangle covered by the decal.</summary>
+    public struct DensitySample
+    {
+        public float metersPerU, metersPerV, weight;
+    }
+
     /// <summary>
     /// STEP1 + STEP2: projects the decal onto the mesh and bakes it into UV space, cut to the UV bounding rect of the decal.
     /// STEP3 (material settings) is done by DecalSlot using the _ST from RectToST.
@@ -30,6 +36,7 @@ namespace MonakaLabo.DecalPlacer
     public static class DecalBaker
     {
         public const int Padding = 4;
+        public const int AutoMaxSize = 4096;
         private static Material bakeMaterial;
 
         private static Material BakeMaterial
@@ -63,8 +70,9 @@ namespace MonakaLabo.DecalPlacer
         }
 
         /// <summary>UV bounding rect of every part of the mesh that the decal box covers.</summary>
-        public static bool ComputeUVRect(DecalTarget t, DecalFrame f, int uvChannel, out Rect rect)
+        public static bool ComputeUVRect(DecalTarget t, DecalFrame f, int uvChannel, out Rect rect, List<DensitySample> density = null)
         {
+            density?.Clear();
             rect = default;
             var uv = t.GetUVs(uvChannel);
             if(uv == null) return false;
@@ -98,6 +106,30 @@ namespace MonakaLabo.DecalPlacer
                     minU = Mathf.Min(minU, v.uv.x); maxU = Mathf.Max(maxU, v.uv.x);
                     minV = Mathf.Min(minV, v.uv.y); maxV = Mathf.Max(maxV, v.uv.y);
                 }
+
+                // How long one UV unit is on the surface along U and V (the UV "squash" of this triangle)
+                if(density != null && poly.Count >= 3)
+                {
+                    Vector2 t0 = uv[i0], t1 = uv[i1], t2 = uv[i2];
+                    Vector3 e1 = wp[i1] - wp[i0], e2 = wp[i2] - wp[i0];
+                    float du1 = t1.x - t0.x, dv1 = t1.y - t0.y, du2 = t2.x - t0.x, dv2 = t2.y - t0.y;
+                    float det = du1 * dv2 - du2 * dv1;
+                    if(Mathf.Abs(det) > 1e-12f)
+                    {
+                        float area = 0f;
+                        for(int k = 0; k < poly.Count; k++)
+                        {
+                            Vector3 a = poly[k].d, b = poly[(k + 1) % poly.Count].d;
+                            area += a.x * b.y - b.x * a.y;
+                        }
+                        density.Add(new DensitySample
+                        {
+                            metersPerU = ((e1 * dv2 - e2 * dv1) / det).magnitude,
+                            metersPerV = ((e2 * du1 - e1 * du2) / det).magnitude,
+                            weight = Mathf.Abs(area) * 0.5f,
+                        });
+                    }
+                }
             }
             if(minU > maxU || minV > maxV) return false;
             rect = Rect.MinMaxRect(minU, minV, maxU, maxV);
@@ -124,16 +156,66 @@ namespace MonakaLabo.DecalPlacer
             poly.Clear(); poly.AddRange(tmp);
         }
 
-        /// <summary>Output size for a UV rect, and the rect grown by a few texels of padding.</summary>
+        /// <summary>Output size for a UV rect (long side = resolution), and the rect grown by a few texels of padding.</summary>
         public static void Layout(Rect uvRect, int resolution, out Rect padded, out int width, out int height)
         {
             float su = Mathf.Max(uvRect.width, 1e-5f), sv = Mathf.Max(uvRect.height, 1e-5f);
             float scale = resolution / Mathf.Max(su, sv);
-            width = Mathf.Clamp(Mathf.CeilToInt(su * scale), 8, 8192);
-            height = Mathf.Clamp(Mathf.CeilToInt(sv * scale), 8, 8192);
+            Layout(uvRect, Mathf.CeilToInt(su * scale), Mathf.CeilToInt(sv * scale), out padded, out width, out height);
+        }
+
+        /// <summary>Explicit output size; the rect is grown by a few texels of padding.</summary>
+        public static void Layout(Rect uvRect, int w, int h, out Rect padded, out int width, out int height)
+        {
+            float su = Mathf.Max(uvRect.width, 1e-5f), sv = Mathf.Max(uvRect.height, 1e-5f);
+            width = Mathf.Clamp(w, 8, 8192);
+            height = Mathf.Clamp(h, 8, 8192);
             // Keep the content size and add padding texels around it
             float tu = su / Mathf.Max(1, width - Padding * 2), tv = sv / Mathf.Max(1, height - Padding * 2);
             padded = Rect.MinMaxRect(uvRect.xMin - tu * Padding, uvRect.yMin - tv * Padding, uvRect.xMax + tu * Padding, uvRect.yMax + tv * Padding);
+        }
+
+        /// <summary>
+        /// "Auto" resolution: width and height are chosen separately so that, even where the UV is squashed the most,
+        /// one texel on the surface is no larger than one pixel of the source image.
+        /// (lilToon decals map UV to the image with one scale per axis, so per-axis is the finest control there is.)
+        /// </summary>
+        public static void EstimateSize(Rect uvRect, List<DensitySample> density, DecalFrame f, Texture source, int maxSize, out int width, out int height)
+        {
+            int sw = source != null ? source.width : 512, sh = source != null ? source.height : 512;
+            float pixelMeters = Mathf.Min(f.size.x / sw, f.size.y / sh);
+            float needU = Percentile(density, s => s.metersPerU, 0.95f) / pixelMeters; // texels per UV unit
+            float needV = Percentile(density, s => s.metersPerV, 0.95f) / pixelMeters;
+            width = Mathf.Clamp(Mathf.CeilToInt(needU * uvRect.width) + Padding * 2, 8, maxSize);
+            height = Mathf.Clamp(Mathf.CeilToInt(needV * uvRect.height) + Padding * 2, 8, maxSize);
+        }
+
+        private static float Percentile(List<DensitySample> s, System.Func<DensitySample, float> value, float q)
+        {
+            if(s == null || s.Count == 0) return 0f;
+            var sorted = new List<DensitySample>(s);
+            sorted.Sort((a, b) => value(a).CompareTo(value(b)));
+            float total = 0f; foreach(var x in sorted) total += x.weight;
+            if(total <= 0f) return value(sorted[sorted.Count - 1]);
+            float acc = 0f;
+            foreach(var x in sorted) { acc += x.weight; if(acc >= total * q) return value(x); }
+            return value(sorted[sorted.Count - 1]);
+        }
+
+        /// <summary>Everything needed to bake one decal: frame, padded UV rect and output size.</summary>
+        public static bool Plan(DecalTarget t, DecalPlacement p, out DecalFrame frame, out Rect padded, out int width, out int height)
+        {
+            padded = default; width = height = 0;
+            if(!TryGetFrame(t, p, out frame)) return false;
+            var density = p.resolution <= 0 ? new List<DensitySample>() : null;
+            if(!ComputeUVRect(t, frame, p.uvChannel, out var rect, density)) return false;
+            if(p.resolution <= 0)
+            {
+                EstimateSize(rect, density, frame, p.source, AutoMaxSize, out int w, out int h);
+                Layout(rect, w, h, out padded, out width, out height);
+            }
+            else Layout(rect, p.resolution, out padded, out width, out height);
+            return true;
         }
 
         /// <summary>lilToon decal _ST that maps the UV rect onto 0..1 of the baked texture.</summary>

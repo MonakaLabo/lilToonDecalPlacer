@@ -44,8 +44,8 @@ namespace MonakaLabo.DecalPlacer
         [Tooltip("UVチャンネル (0-3)")]
         [Range(0, 3)] public int uvChannel;
 
-        [Tooltip("出力テクスチャの長辺(px)")]
-        public int resolution = 1024;
+        [Tooltip("出力テクスチャの長辺(px)。0 = 自動(UVの潰れ具合から、幅と高さを別々に決める)")]
+        public int resolution = 0;
 
         [Tooltip("枠の色(_ColorNth)")]
         public Color color = Color.white;
