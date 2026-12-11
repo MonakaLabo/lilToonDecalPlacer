@@ -16,6 +16,18 @@ UVの形とメッシュの形が違う(UVが潰れている・歪んでいる)�
 - Unity 2022.3(VRChat SDKの推奨バージョン)
 - MeshRenderer / SkinnedMeshRenderer
 
+## インストール
+
+VCC/ALCOMを利用する方法です。
+
+1. [このページ](https://monakalabo.github.io/Monaka/vpm/)の「VCC/ALCOMに追加」をクリックして、各コンパニオンソフトにリポジトリを追加してください。
+
+   もしくは、各コンパニオンソフトの**Packages/Add Repository**で、次のURLを追加します：
+
+   `https://monakalabo.github.io/vpm/pkg/com.monakalabo.liltoon-decalplacer.json`
+
+2. Projectsの該当Projectの**Manage Project**若しくは**管理**から、**lilToonDecalPlacer**を追加してください。
+
 ## 使い方
 
 1. 次のどれかで、ウィンドウを開きます。

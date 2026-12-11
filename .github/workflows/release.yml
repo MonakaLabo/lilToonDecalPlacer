@@ -1,0 +1,44 @@
+name: Release
+
+# Push a tag like v0.1.0 (must match package.json "version") to publish a release.
+# The MonakaLabo VPM listing (https://monakalabo.github.io/vpm/index.json) picks it up within 6 hours.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  PKG_ID: com.monakalabo.liltoon-decalplacer
+  PKG_DIR: Packages/com.monakalabo.liltoon-decalplacer
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check version matches tag
+        id: ver
+        run: |
+          VERSION=$(jq -r .version "$PKG_DIR/package.json")
+          TAG="${GITHUB_REF_NAME#v}"
+          if [ "$VERSION" != "$TAG" ]; then
+            echo "package.json version ($VERSION) does not match tag ($TAG)"; exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Build zip
+        run: |
+          mkdir -p dist
+          ZIP="$PWD/dist/$PKG_ID-${{ steps.ver.outputs.version }}.zip"
+          (cd "$PKG_DIR" && zip -r -q "$ZIP" .)
+          cp "$PKG_DIR/package.json" dist/package.json
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/*.zip dist/package.json \
+            --title "lilToonDecalPlacer ${{ steps.ver.outputs.version }}" --generate-notes
