@@ -57,16 +57,16 @@ namespace MonakaLabo.DecalPlacer
             if(Renderer is SkinnedMeshRenderer smr)
             {
                 if(!ownsMesh) { Mesh = new Mesh { hideFlags = HideFlags.HideAndDontSave, name = SharedMesh.name + " (baked)" }; ownsMesh = true; }
+                // Measured on 2022.3: BakeMesh(useScale: true) + localToWorldMatrix matches the rendered mesh
+                // with and without bones, and with scale on the renderer and/or its parents.
                 smr.BakeMesh(Mesh, true);
-                LocalToWorld = Matrix4x4.TRS(t.position, t.rotation, Vector3.one);
-                NormalToWorld = LocalToWorld;
             }
             else
             {
                 Mesh = SharedMesh;
-                LocalToWorld = t.localToWorldMatrix;
-                NormalToWorld = LocalToWorld.inverse.transpose;
             }
+            LocalToWorld = t.localToWorldMatrix;
+            NormalToWorld = LocalToWorld.inverse.transpose;
 
             Triangles = SharedMesh.GetTriangles(SubMesh);
             var v = Mesh.vertices;
