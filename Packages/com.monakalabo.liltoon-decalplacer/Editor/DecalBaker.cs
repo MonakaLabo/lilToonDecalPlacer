@@ -239,6 +239,7 @@ namespace MonakaLabo.DecalPlacer
                 ti.alphaIsTransparency = true;
                 ti.wrapMode = TextureWrapMode.Clamp;
                 ti.mipmapEnabled = true;
+                ti.anisoLevel = 8; // the baked image is pre-distorted, so its footprint on screen is anisotropic
                 ti.streamingMipmaps = true;
                 ti.npotScale = TextureImporterNPOTScale.None;
                 ti.maxTextureSize = Mathf.Max(tex.width, tex.height) <= 2048 ? 2048 : 8192;
