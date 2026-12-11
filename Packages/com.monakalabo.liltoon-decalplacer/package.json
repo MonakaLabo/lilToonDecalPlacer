@@ -1,0 +1,16 @@
+{
+  "name": "com.monakalabo.liltoon-decalplacer",
+  "displayName": "lilToonDecalPlacer",
+  "version": "0.1.0",
+  "unity": "2022.3",
+  "description": "Editor tool that places decals on lilToon / lilToonExMain Main Color layers (2nd, 3rd, 4th and later) while cancelling the UV stretch of the mesh. Drag / wheel in the Scene view; the decal image is re-baked so it looks undistorted on the mesh.",
+  "author": {
+    "name": "MonakaLabo",
+    "url": "https://github.com/MonakaLabo"
+  },
+  "license": "MIT",
+  "vpmDependencies": {
+    "jp.lilxyzw.liltoon": ">=2.4.0"
+  },
+  "keywords": ["lilToon", "Decal", "Shader", "VRChat"]
+}
