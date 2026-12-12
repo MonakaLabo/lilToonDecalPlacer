@@ -457,7 +457,9 @@ namespace MonakaLabo.DecalPlacer
         }
 
         //------------------------------------------------------------------------------------------------------------------
-        // Preview (MaterialPropertyBlock on this renderer only; the material is untouched until Apply)
+        // Preview (MaterialPropertyBlock on this renderer, and on its NDMF preview proxy; the material is untouched until Apply)
+
+        private readonly PreviewProxy previewProxy = new PreviewProxy();
 
         private void UpdatePreview()
         {
@@ -502,12 +504,14 @@ namespace MonakaLabo.DecalPlacer
             targetRenderer.GetPropertyBlock(block, materialIndex);
             slot.ApplyPreview(block, previewRT, plan.ST, plan.angle, work.color, work.uvChannel);
             targetRenderer.SetPropertyBlock(block, materialIndex);
+            previewProxy.Set(targetRenderer, materialIndex, block);
             SceneView.RepaintAll();
         }
 
         private void ClearPreview()
         {
             RestoreKeyword();
+            previewProxy.Clear();
             if(previewApplied && targetRenderer != null)
             {
                 if(originalBlock == null || originalBlock.isEmpty) targetRenderer.SetPropertyBlock(null, materialIndex);
